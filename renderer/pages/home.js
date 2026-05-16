@@ -29,7 +29,6 @@ export default function Home() {
   const [favs, setFavs] = useState([]);
   const [lives, setLives] = useState([]);
   const [activity, setActivity] = useState([]);
-  const [continueLearning, setContinueLearning] = useState([]);
   const [recentPosts, setRecentPosts] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -40,19 +39,16 @@ export default function Home() {
         { data: f },
         { data: l },
         { data: a },
-        { data: c },
         { data: p },
       ] = await Promise.all([
         listFavorites(user.id),
         listActiveLivestreams(),
         getRecentActivity(user.id),
-        getContinueLearning(user.id),
         listPosts({}),
       ]);
       setFavs(f || []);
       setLives(l || []);
       setActivity(a || []);
-      setContinueLearning(c || []);
       setRecentPosts((p || []).slice(0, 3));
       setLoading(false);
     })();
@@ -75,17 +71,8 @@ export default function Home() {
                 Ready to learn something new today? Explore your courses, join a live session, or chat with AI.
               </p>
             </div>
-            <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.85, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Avg. Progress</div>
-              <div style={{ fontSize: 48, fontWeight: 800, lineHeight: 1 }}>{continueLearning.length > 0 ? (continueLearning.reduce((sum, c) => sum + c.progress, 0) / continueLearning.length | 0) : 0}%</div>
-              <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.8 }}>in courses</div>
-            </div>
           </div>
           <div className="hero-stats">
-            <div className="hero-stat">
-              <div className="num">{continueLearning.length}</div>
-              <div className="lbl">In Progress</div>
-            </div>
             <div className="hero-stat">
               <div className="num">{favs.length}</div>
               <div className="lbl">Favorites</div>
@@ -133,55 +120,6 @@ export default function Home() {
       {/* MAIN DASHBOARD GRID */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 28, marginBottom: 32 }}>
         <div>
-          {/* CONTINUE LEARNING */}
-          <FadeIn delay={150}>
-            <div className="section-header">
-              <h2>📚 Continue Learning</h2>
-              <Link href="/browse" className="section-link">View all →</Link>
-            </div>
-          </FadeIn>
-
-          {continueLearning.length === 0 ? (
-            <FadeIn delay={180}>
-              <div className="empty" style={{ marginBottom: 28 }}>
-                <span className="empty-icon">📖</span>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>No courses in progress</div>
-                <div style={{ fontSize: 14, color: 'var(--ink-3)', fontWeight: 600, marginTop: 6 }}>Start browsing to find your first course!</div>
-              </div>
-            </FadeIn>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 32 }}>
-              {continueLearning.map((c, i) => (
-                <FadeIn key={c.course_id} delay={180 + i * 60}>
-                  <Link href={`/module?id=${c.moduleId}&course=${c.course_id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                    <div className="dash-card" style={{ display: 'flex', alignItems: 'center', gap: 18, cursor: 'pointer' }}>
-                      <div style={{
-                        width: 56, height: 56, borderRadius: 14,
-                        background: c.yt_url ? 'var(--gradient-live)' : 'var(--gradient-1)',
-                        display: 'grid', placeItems: 'center',
-                        fontSize: 24, flexShrink: 0,
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                      }}>
-                        {c.yt_url ? '▶' : '📄'}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 4 }}>{c.title}</div>
-                        <div style={{ fontSize: 13, color: 'var(--ink-3)', fontWeight: 600, marginBottom: 10 }}>{c.module}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <div className="dash-bar" style={{ flex: 1 }}>
-                            <div className="dash-bar-fill" style={{ width: `${c.progress}%`, background: c.progress > 80 ? 'var(--gradient-4)' : c.progress > 50 ? 'var(--gradient-1)' : 'var(--gradient-3)' }} />
-                          </div>
-                          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--ink-3)', flexShrink: 0 }}>{c.progress}%</span>
-                        </div>
-                      </div>
-                      <span className="pill gradient" style={{ flexShrink: 0 }}>Continue →</span>
-                    </div>
-                  </Link>
-                </FadeIn>
-              ))}
-            </div>
-          )}
-
           {/* QUICK ACCESS */}
           <FadeIn delay={250}>
             <div className="section-header">
@@ -308,17 +246,13 @@ export default function Home() {
             </div>
           </FadeIn>
 
-          {/* BIG STATS */}
+          {/* QUICK STATS */}
           <FadeIn delay={300} direction="right">
             <div className="card">
               <h3 style={{ marginBottom: 18, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>🏆</span> Your Progress
+                <span>🏆</span> Quick Stats
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="big-stat">
-                  <div className="big-num gradient-text">{continueLearning.reduce((sum, c) => sum + c.progress, 0) / (continueLearning.length || 1) | 0}%</div>
-                  <div className="big-lbl">Avg. Progress</div>
-                </div>
                 <div className="big-stat">
                   <div className="big-num gradient-text-2">{favs.length}</div>
                   <div className="big-lbl">Favorites</div>

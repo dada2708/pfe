@@ -12,6 +12,7 @@ export default function Login() {
   const [err, setErr] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [name, setName] = useState('');
+  const [role, setRole] = useState('student');
 
   useEffect(() => { if (user) router.replace('/home'); }, [user, router]);
 
@@ -25,7 +26,7 @@ export default function Login() {
     setLoading(true);
     try {
       if (isSignUp) {
-        await register(email, pwd, name, 'student');
+        await register(email, pwd, name, role);
       } else {
         await login(email, pwd);
       }
@@ -49,10 +50,19 @@ export default function Login() {
 
           <form onSubmit={submit}>
             {isSignUp && (
-              <div className="field">
-                <label>Full name</label>
-                <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required />
-              </div>
+              <>
+                <div className="field">
+                  <label>Full name</label>
+                  <input className="input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required />
+                </div>
+                <div className="field">
+                  <label>Account type</label>
+                  <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
+                    <option value="student">Student</option>
+                    <option value="professor">Professor</option>
+                  </select>
+                </div>
+              </>
             )}
             <div className="field">
               <label>Email</label>
@@ -73,6 +83,7 @@ export default function Login() {
           </form>
 
           <p className="auth-foot">
+            {!isSignUp && <span style={{ display: 'block', marginBottom: 10 }}>Admin: admin@lumen.com / admin123</span>}
             <button type="button" onClick={() => setIsSignUp(!isSignUp)} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}>
               {isSignUp ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
             </button>

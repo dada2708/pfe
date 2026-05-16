@@ -28,6 +28,7 @@ export default function Community() {
   const [posting, setPosting] = useState(false);
   const [text, setText] = useState('');
   const [link, setLink] = useState('');
+  const [files, setFiles] = useState([]);
   const [showLink, setShowLink] = useState(false);
   const [items, setItems] = useState([]);
   const [commentsOpen, setCommentsOpen] = useState({});
@@ -42,6 +43,7 @@ export default function Community() {
     content: p.content,
     link: p.link,
     file_path: p.filePath,
+    attachments: p.attachments || [],
     department_id: p.departmentId,
     year_id: p.yearId,
     created_at: p.createdAt,
@@ -59,6 +61,7 @@ export default function Community() {
     author_name: r.author_name || 'Unknown User',
     content: r.content,
     link: r.link,
+    attachments: r.attachments || [],
     created_at: r.created_at,
     count: r.count || 0,
   });
@@ -98,8 +101,8 @@ export default function Community() {
     } else if (key === 'year') {
       setStep('posts');
       refreshPosts(next.department?.id, value.id);
-      if (user?.role === 'admin') {
-        const { data: r } = await listReports();
+      if (user?.role === 'admin' || user?.communityModerator) {
+        const { data: r } = await listReports(user.id);
         setReports(r || []);
       }
     }
@@ -119,12 +122,14 @@ export default function Community() {
     try {
       await createPost({
         author_id: user.id,
+        author_name: user.name,
         content: text.trim(),
         link: link || null,
+        attachments: files,
         department_id: selections.department?.id,
         year_id: selections.year?.id,
       });
-      setText(''); setLink(''); setShowLink(false);
+      setText(''); setLink(''); setFiles([]); setShowLink(false);
       await refreshPosts(selections.department?.id, selections.year?.id);
       toast.success('Posted!');
     } catch (err) {
@@ -162,7 +167,7 @@ export default function Community() {
 
   const handleDismissReport = async (postId) => {
     await dismissReports(postId);
-    const { data: r } = await listReports();
+    const { data: r } = await listReports(user.id);
     setReports((r || []).map(normalizeReport));
     toast.success('Reports dismissed');
   };
@@ -171,7 +176,7 @@ export default function Community() {
     if (!confirm('Delete this post?')) return;
     await deletePost(postId);
     await refreshPosts(selections.department?.id, selections.year?.id);
-    const { data: r } = await listReports();
+    const { data: r } = await listReports(user.id);
     setReports((r || []).map(normalizeReport));
     toast.success('Post deleted');
   };
@@ -292,11 +297,26 @@ export default function Community() {
                 <div className="row between" style={{ marginTop: 12 }}>
                   <div className="row">
                     <button type="button" className="btn ghost sm" onClick={() => setShowLink(s => !s)}>🔗 Link</button>
+                    <label className="btn ghost sm" style={{ cursor: 'pointer' }}>
+                      📎 Attach
+                      <input
+                        type="file"
+                        hidden
+                        multiple
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*"
+                        onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                      />
+                    </label>
                   </div>
                   <button className="btn" type="submit" disabled={posting || !text.trim()}>
                     {posting ? 'Posting…' : 'Post'}
                   </button>
                 </div>
+                {files.length > 0 && (
+                  <div className="attachments" style={{ marginTop: 12 }}>
+                    {files.map(f => <span key={f.name} className="attachment-chip">📎 {f.name}</span>)}
+                  </div>
+                )}
               </form>
 
               {/* Posts List */}
@@ -322,6 +342,15 @@ export default function Community() {
                       <a className="pill gradient" href={p.link} target="_blank" rel="noreferrer" style={{ marginBottom: 12, display: 'inline-block' }}>
                         🔗 {p.link.replace(/^https?:\/\//, '').slice(0, 40)}
                       </a>
+                    )}
+                    {p.attachments?.length > 0 && (
+                      <div className="attachments" style={{ marginBottom: 12 }}>
+                        {p.attachments.map(a => (
+                          <a key={a.id} className="attachment-chip" href={a.file_path || '#'} target="_blank" rel="noreferrer">
+                            {a.file_type?.startsWith('png') || ['jpg', 'jpeg', 'webp', 'gif'].includes(a.file_type) ? '🖼️' : a.file_type?.includes('pdf') ? '📄' : a.file_type?.includes('ppt') ? '📊' : a.file_type?.includes('xls') ? '📈' : '📝'} {a.file_name}
+                          </a>
+                        ))}
+                      </div>
                     )}
                     <div className="actions">
                       <button className={`post-action ${p.likedByMe ? 'active' : ''}`} onClick={() => like(p.id)}>
@@ -353,6 +382,11 @@ export default function Community() {
                               <div style={{ background: 'var(--bg)', padding: '10px 14px', borderRadius: 12, flex: 1 }}>
                                 <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, color: 'var(--ink-2)' }}>{c.author_name}</div>
                                 <div style={{ fontSize: 14, color: 'var(--ink)' }}>{c.content}</div>
+                                {c.attachments?.length > 0 && (
+                                  <div className="attachments" style={{ marginTop: 8 }}>
+                                    {c.attachments.map(a => <span key={a.id} className="attachment-chip">📎 {a.file_name}</span>)}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -385,7 +419,7 @@ export default function Community() {
                 </div>
               </FadeIn>
 
-              {user?.role === 'admin' && (
+              {(user?.role === 'admin' || user?.communityModerator) && (
                 <FadeIn delay={250} direction="right">
                   <div className="card">
                     <div className="row between" style={{ marginBottom: 14 }}>

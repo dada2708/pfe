@@ -3,14 +3,12 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { useAuth } from '../lib/auth';
 import { getModule, getActiveLivestreamForModule, endLivestream, listChat, sendChat, createLivestream } from '../lib/db';
-import { convex } from '../lib/convexClient';
-import { api } from '../../convex/_generated/api';
 import { toast } from '../lib/toast';
 import Avatar from '../components/Avatar';
 import FadeIn from '../components/FadeIn';
 import { Room, RoomEvent } from 'livekit-client';
 
-const LIVEKIT_URL = 'wss://rinzo-qce35wpz.livekit.cloud';
+const LIVEKIT_URL = process.env.NEXT_PUBLIC_LIVEKIT_URL || 'wss://rinzo-qce35wpz.livekit.cloud';
 
 const I = {
   mic: 'M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0M12 19v3M8 22h8',
@@ -32,8 +30,14 @@ function Icon({ name, size = 18 }) {
 }
 
 async function getLivekitToken({ roomName, identity, name, isHost }) {
-  const res = await convex.action(api.livekit.getToken, { roomName, identity, name, isHost });
-  return res.token;
+  const res = await fetch('/api/livekit-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomName, identity, name, canPublish: isHost }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'LiveKit token failed');
+  return body.token;
 }
 
 export default function Live() {
@@ -45,9 +49,14 @@ export default function Live() {
   const [moduleInfo, setModuleInfo] = useState(null);
   const [isLive, setIsLive] = useState(false);
   const [loading, setLoading] = useState(true);
+  const userId = user?.id || user?._id;
   const isHost = useMemo(() => {
-    return !!user && (user.role === 'admin' || (user.role === 'professor' && moduleInfo?.ownerId === user.id));
-  }, [user, moduleInfo]);
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    if (user.role !== 'professor' || !moduleInfo) return false;
+    const assignedProfessors = moduleInfo.professorIds || [];
+    return moduleInfo.ownerId === userId || assignedProfessors.includes(userId);
+  }, [user, userId, moduleInfo]);
 
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
@@ -59,10 +68,37 @@ export default function Live() {
   const [camOn, setCamOn] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [cameraDevices, setCameraDevices] = useState([]);
+  const [microphoneDevices, setMicrophoneDevices] = useState([]);
+  const [cameraId, setCameraId] = useState('default');
+  const [microphoneId, setMicrophoneId] = useState('default');
 
   const videoRef = useRef(null);
   const previewStreamRef = useRef(null);
   const roomRef = useRef(null);
+
+  const videoOptions = useMemo(() => (
+    cameraId && cameraId !== 'default' ? { deviceId: cameraId } : undefined
+  ), [cameraId]);
+
+  const audioOptions = useMemo(() => (
+    microphoneId && microphoneId !== 'default' ? { deviceId: microphoneId } : undefined
+  ), [microphoneId]);
+
+  const loadDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(device => device.kind === 'videoinput');
+    const microphones = devices.filter(device => device.kind === 'audioinput');
+    setCameraDevices(cameras);
+    setMicrophoneDevices(microphones);
+    if (cameras.length && cameraId !== 'default' && !cameras.some(device => device.deviceId === cameraId)) {
+      setCameraId('default');
+    }
+    if (microphones.length && microphoneId !== 'default' && !microphones.some(device => device.deviceId === microphoneId)) {
+      setMicrophoneId('default');
+    }
+  }, [cameraId, microphoneId]);
 
   const refreshLiveState = useCallback(async ({ showLoading = false } = {}) => {
     if (!queryModule) return;
@@ -97,25 +133,32 @@ export default function Live() {
 
   useEffect(() => {
     if (router.isReady && !queryModule) {
-      setLoading(true);
       toast.error('Open live from a module');
       router.replace('/browse');
     }
   }, [router, queryModule]);
 
-  // Lobby preview
   useEffect(() => {
     if (isHost && !isLive && !loading) {
       (async () => {
         try {
+          if (!camOn && !micOn) {
+            if (videoRef.current) videoRef.current.srcObject = null;
+            return;
+          }
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: camOn ? true : false,
-            audio: micOn ? true : false,
+            video: camOn ? (videoOptions || true) : false,
+            audio: micOn ? (audioOptions || true) : false,
           });
+          if (previewStreamRef.current) {
+            previewStreamRef.current.getTracks().forEach(t => t.stop());
+          }
           previewStreamRef.current = stream;
           if (videoRef.current) videoRef.current.srcObject = stream;
+          await loadDevices();
         } catch (e) {
           console.warn('Preview error:', e);
+          toast.error('Could not access selected device');
         }
       })();
     } else {
@@ -130,25 +173,31 @@ export default function Live() {
         previewStreamRef.current.getTracks().forEach(t => t.stop());
       }
     };
-  }, [isHost, isLive, loading, camOn, micOn]);
+  }, [isHost, isLive, loading, camOn, micOn, videoOptions, audioOptions, loadDevices]);
 
-  // Load chat
   useEffect(() => {
-    if (!livestream?._id) return;
+    if (!isHost || !navigator.mediaDevices) return;
+    loadDevices().catch(() => {});
+    const onDeviceChange = () => loadDevices().catch(() => {});
+    navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
+    return () => navigator.mediaDevices.removeEventListener?.('devicechange', onDeviceChange);
+  }, [isHost, loadDevices]);
+
+  useEffect(() => {
+    if (!livestream?.id) return;
     const loadChat = async () => {
-      const { data } = await listChat(String(livestream._id));
-      if (data) setMessages(data.map(m => ({ id: m._id, sender_id: m.senderId, sender_name: m.senderName, message: m.message })));
+      const { data } = await listChat(String(livestream.id));
+      if (data) setMessages(data.map(m => ({ id: m.id || m._id, sender_id: m.senderId, sender_name: m.senderName, message: m.message })));
     };
     loadChat();
     const interval = setInterval(loadChat, 5000);
     return () => clearInterval(interval);
-  }, [livestream?._id]);
+  }, [livestream?.id]);
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
   }, [messages]);
 
-  // LiveKit room connection
   useEffect(() => {
     if (!isLive || !user || !queryModule) return;
 
@@ -158,10 +207,9 @@ export default function Live() {
     const connect = async () => {
       try {
         setStatus('connecting');
-
         const token = await getLivekitToken({
           roomName: `module-${queryModule}`,
-          identity: String(user.id),
+          identity: String(userId),
           name: user.name || 'Anonymous',
           isHost,
         });
@@ -221,8 +269,8 @@ export default function Live() {
         }
 
         if (isHost) {
-          await room.localParticipant.setCameraEnabled(camOn);
-          await room.localParticipant.setMicrophoneEnabled(micOn);
+          await room.localParticipant.setCameraEnabled(camOn, videoOptions);
+          await room.localParticipant.setMicrophoneEnabled(micOn, audioOptions);
         }
 
         setParticipants(room.remoteParticipants.size + 1);
@@ -245,15 +293,34 @@ export default function Live() {
         roomRef.current = null;
       }
     };
-  }, [isLive, user, queryModule, isHost]);
+  }, [isLive, user, userId, queryModule, isHost]);
 
-  // Toggle cam/mic while connected
   useEffect(() => {
     const room = roomRef.current;
     if (!room || !isHost || status !== 'connected') return;
-    room.localParticipant.setCameraEnabled(camOn).catch(() => {});
-    room.localParticipant.setMicrophoneEnabled(micOn).catch(() => {});
-  }, [camOn, micOn, isHost, status]);
+    room.localParticipant.setCameraEnabled(camOn, videoOptions).catch(() => {});
+    room.localParticipant.setMicrophoneEnabled(micOn, audioOptions).catch(() => {});
+  }, [camOn, micOn, videoOptions, audioOptions, isHost, status]);
+
+  const selectCamera = async (deviceId) => {
+    setCameraId(deviceId);
+    const room = roomRef.current;
+    if (room && isHost && status === 'connected') {
+      await room.switchActiveDevice('videoinput', deviceId, deviceId !== 'default').catch(() => {
+        toast.error('Could not switch camera');
+      });
+    }
+  };
+
+  const selectMicrophone = async (deviceId) => {
+    setMicrophoneId(deviceId);
+    const room = roomRef.current;
+    if (room && isHost && status === 'connected') {
+      await room.switchActiveDevice('audioinput', deviceId, deviceId !== 'default').catch(() => {
+        toast.error('Could not switch microphone');
+      });
+    }
+  };
 
   const startSession = async () => {
     setStatus('connecting');
@@ -261,6 +328,8 @@ export default function Live() {
       moduleId: String(queryModule),
       moduleName: moduleInfo?.name || 'Live',
       roomName: `module-${queryModule}`,
+      hostId: userId,
+      hostName: user?.name,
     });
     if (error) {
       toast.error('Failed to start live');
@@ -275,7 +344,7 @@ export default function Live() {
   const endSession = async () => {
     if (!confirm('End live for this module?')) return;
     setIsLive(false);
-    await endLivestream(livestream?._id).catch(() => {});
+    await endLivestream(livestream?.id).catch(() => {});
     setLivestream(null);
     setMessages([]);
     setStatus('idle');
@@ -293,7 +362,7 @@ export default function Live() {
     setText('');
     const newMsg = { id: Date.now(), sender_name: user.name || 'You', message: msg };
     setMessages(prev => [...prev, newMsg]);
-    await sendChat(String(livestream.id), user.id, user.name || 'You', msg).catch(() => {});
+    await sendChat(String(livestream.id), userId, user.name || 'You', msg).catch(() => {});
   };
 
   const copyInvite = () => {
@@ -429,9 +498,23 @@ export default function Live() {
               {showSettings && (
                 <div className="live-settings" onClick={(e) => e.stopPropagation()}>
                   <label>Camera</label>
-                  <select><option>Default Camera</option></select>
+                  <select value={cameraId} onChange={(e) => selectCamera(e.target.value)}>
+                    <option value="default">Default Camera</option>
+                    {cameraDevices.map((device, index) => (
+                      <option key={device.deviceId || index} value={device.deviceId}>
+                        {device.label || `Camera ${index + 1}`}
+                      </option>
+                    ))}
+                  </select>
                   <label>Microphone</label>
-                  <select><option>Default Microphone</option></select>
+                  <select value={microphoneId} onChange={(e) => selectMicrophone(e.target.value)}>
+                    <option value="default">Default Microphone</option>
+                    {microphoneDevices.map((device, index) => (
+                      <option key={device.deviceId || index} value={device.deviceId}>
+                        {device.label || `Microphone ${index + 1}`}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
             </div>

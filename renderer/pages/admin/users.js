@@ -1,6 +1,6 @@
 import Layout from '../../components/Layout';
 import { useEffect, useState } from 'react';
-import { listUsers, setBanned, createUser } from '../../lib/db';
+import { listUsers, setBanned, createUser, approveUser, assignStudentModerator, listLevels, listYears } from '../../lib/db';
 import { toast } from '../../lib/toast';
 import Avatar from '../../components/Avatar';
 import FadeIn from '../../components/FadeIn';
@@ -11,10 +11,13 @@ export default function AdminUsers() {
   const [q, setQ] = useState('');
   const [form, setForm] = useState({ name: '', email: '', role: 'student', dob: '' });
   const [busy, setBusy] = useState(false);
+  const [years, setYears] = useState([]);
 
   const refresh = async () => {
-    const { data } = await listUsers();
+    const [{ data }, { data: levels }] = await Promise.all([listUsers(), listLevels()]);
     setUsers(data || []);
+    const yearGroups = await Promise.all((levels || []).map(l => listYears(l.id)));
+    setYears(yearGroups.flatMap(r => r.data || []));
   };
   useEffect(() => { refresh(); }, []);
 
@@ -41,6 +44,18 @@ export default function AdminUsers() {
     if (!u.banned && !confirm(`Ban ${u.name}?`)) return;
     await setBanned(u.id, !u.banned);
     toast.success(u.banned ? 'User unbanned' : 'User banned');
+    await refresh();
+  };
+
+  const approve = async (u) => {
+    await approveUser(u.id);
+    toast.success('Account approved');
+    await refresh();
+  };
+
+  const setModerator = async (u, yearId) => {
+    await assignStudentModerator(u.id, yearId);
+    toast.success('Review scope assigned');
     await refresh();
   };
 
@@ -115,11 +130,11 @@ export default function AdminUsers() {
       <FadeIn delay={100}>
         <table className="table">
           <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Review scope</th><th></th></tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
-              <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: 30 }}>No users found.</td></tr>
+              <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: 30 }}>No users found.</td></tr>
             ) : filtered.map(u => (
               <tr key={u.id}>
                 <td>
@@ -133,12 +148,30 @@ export default function AdminUsers() {
                 <td>
                   {u.banned
                     ? <span className="pill" style={{ background: '#fee2e2', color: 'var(--danger)' }}>Banned</span>
-                    : <span className="pill gradient-4">Active</span>}
+                    : u.status === 'pending'
+                      ? <span className="pill">Pending</span>
+                      : <span className="pill gradient-4">Active</span>}
+                </td>
+                <td>
+                  {u.role === 'student' ? (
+                    <select
+                      className="select"
+                      value={u.moderatorYearId || ''}
+                      onChange={(e) => setModerator(u, e.target.value)}
+                      style={{ minWidth: 150 }}
+                    >
+                      <option value="">None</option>
+                      {years.map(y => <option key={y.id} value={y.id}>{y.name}</option>)}
+                    </select>
+                  ) : <span style={{ color: 'var(--ink-4)' }}>-</span>}
                 </td>
                 <td style={{ textAlign: 'right' }}>
-                  <button className="btn danger sm" onClick={() => toggleBan(u)}>
-                    {u.banned ? 'Unban' : 'Ban'}
-                  </button>
+                  <div className="row" style={{ justifyContent: 'flex-end' }}>
+                    {u.status === 'pending' && <button className="btn sm" onClick={() => approve(u)}>Approve</button>}
+                    <button className="btn danger sm" onClick={() => toggleBan(u)}>
+                      {u.banned ? 'Unban' : 'Ban'}
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

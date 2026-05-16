@@ -36,12 +36,12 @@ export default function Sidebar() {
 
   useEffect(() => {
     if (!user) return;
-    getUnreadCount(user.userId).then(({ data }) => setUnread(data || 0));
+    getUnreadCount(user.id).then(({ data }) => setUnread(data || 0));
     const iv = setInterval(() => {
-    getUnreadCount(user.userId).then(({ data }) => setUnread(data || 0));
+      getUnreadCount(user.id).then(({ data }) => setUnread(data || 0));
     }, 5000);
     return () => clearInterval(iv);
-  }, [user]);
+  }, [user?.id]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -92,6 +92,13 @@ export default function Sidebar() {
           <Link href="/admin/users" className={`nav-item ${is('/admin/users') ? 'active' : ''}`}><Icon name="users" /><span>Users</span></Link>
           <Link href="/admin/structure" className={`nav-item ${is('/admin/structure') ? 'active' : ''}`}><Icon name="browse" /><span>Structure</span></Link>
           <Link href="/admin/modules" className={`nav-item ${is('/admin/modules') ? 'active' : ''}`}><Icon name="modules" /><span>Modules</span></Link>
+          <Link href="/admin/reports" className={`nav-item ${is('/admin/reports') ? 'active' : ''}`}><Icon name="reports" /><span>Reports</span></Link>
+        </>
+      )}
+
+      {role === 'student' && user?.communityModerator && (
+        <>
+          <div className="nav-section">Moderation</div>
           <Link href="/admin/reports" className={`nav-item ${is('/admin/reports') ? 'active' : ''}`}><Icon name="reports" /><span>Reports</span></Link>
         </>
       )}

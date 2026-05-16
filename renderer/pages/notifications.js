@@ -23,7 +23,7 @@ export default function Notifications() {
   };
 
   const markRead = async (id) => {
-    await markNotificationRead(id);
+    await markNotificationRead(id, user.id);
     loadNotifications();
   };
 
@@ -39,7 +39,7 @@ export default function Notifications() {
       await approveAccessRequest(req.id);
       toast.success('Accès approuvé');
     }
-    await markNotificationRead(notif.id);
+    await markNotificationRead(notif.id, user.id);
     loadNotifications();
   };
 
@@ -50,7 +50,7 @@ export default function Notifications() {
       await rejectAccessRequest(req.id);
       toast.success('Accès refusé');
     }
-    await markNotificationRead(notif.id);
+    await markNotificationRead(notif.id, user.id);
     loadNotifications();
   };
 

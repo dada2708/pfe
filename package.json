@@ -46,12 +46,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@auth/core": "^0.37.0",
-    "@convex-dev/auth": "^0.0.92",
     "@livekit/components-react": "^2.9.21",
-    "convex": "^1.39.1",
+    "bcryptjs": "^3.0.3",
+    "formidable": "^3.5.4",
+    "jsonwebtoken": "^9.0.3",
     "livekit-client": "^2.19.0",
     "livekit-server-sdk": "^2.15.3",
+    "mime-types": "^3.0.2",
+    "mongoose": "^9.6.2",
     "next": "^16.2.6",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"

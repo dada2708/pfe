@@ -17,17 +17,18 @@ function timeAgo(iso) {
 
 export default function Reports() {
   const { user } = useAuth();
+  const router = useRouter();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (user && user.role !== 'admin') {
+    if (user && user.role !== 'admin' && !user.communityModerator) {
       router.replace('/');
     }
   }, [user]);
 
   const refresh = async () => {
-    const { data } = await listReports();
+    const { data } = await listReports(user.id);
     setReports(data || []);
     setLoading(false);
   };

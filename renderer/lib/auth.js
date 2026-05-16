@@ -1,55 +1,62 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import { ConvexAuthProvider, useAuthActions, useConvexAuth, useAuthToken } from "@convex-dev/auth/react";
-import { setConvexAuthToken } from "./convexClient";
-import { useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
 
 const AuthCtx = createContext({ user: null, loading: true, login: async () => {}, register: async () => {}, signOut: async () => {} });
+const STORAGE_KEY = 'lumenUser';
+const LEGACY_STORAGE_KEY = 'mockUser';
 
-export { ConvexAuthProvider };
+async function authCall(action, args) {
+  const res = await fetch('/api/data', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, args }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.error) throw new Error(body.error?.message || 'Auth failed');
+  return body.data;
+}
 
 export function AuthProvider({ children }) {
-  const { isLoading, isAuthenticated } = useConvexAuth();
-  const { signIn, signOut: convexSignOut } = useAuthActions();
-  const token = useAuthToken();
-  const user = useQuery(api.users.getMe);
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
   useEffect(() => {
-    setConvexAuthToken(token);
-  }, [token]);
-
-  useEffect(() => {
-    if (!isLoading) {
-      setLoading(false);
+    const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (saved) {
+      try { setUser(JSON.parse(saved)); } catch {}
+      localStorage.setItem(STORAGE_KEY, saved);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     }
-  }, [isLoading]);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    if (!loading && !isAuthenticated && router.pathname !== '/login' && router.pathname !== '/register') {
+    if (!loading && !user && router.pathname !== '/login' && router.pathname !== '/register') {
       router.replace('/login');
     }
-  }, [loading, isAuthenticated, router]);
+  }, [loading, user, router]);
 
   const login = async (email, password) => {
-    await signIn("password", { email, password, flow: "signIn" });
+    const found = await authCall('login', { email, password });
+    setUser(found);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(found));
   };
 
-  const register = async (email, password, name, role = "student") => {
-    await signIn("password", { email, password, name, role, flow: "signUp" });
+  const register = async (email, password, name, role = 'student') => {
+    await authCall('register', { email, password, name, role });
+    throw new Error('Account created. Wait for admin approval.');
   };
 
   const signOut = async () => {
-    await convexSignOut();
+    setUser(null);
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
     router.push('/login');
   };
 
-  const authUser = user ? { ...user, id: user._id } : null;
-
   return (
-    <AuthCtx.Provider value={{ user: authUser, loading, login, register, signOut }}>
+    <AuthCtx.Provider value={{ user, loading, login, register, signOut }}>
       {children}
     </AuthCtx.Provider>
   );
@@ -69,9 +76,25 @@ export function useRequireAuth() {
 }
 
 export function getCurrentUser() {
-  return null;
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch { return null; }
 }
 
 export function getAuthToken() {
   return null;
+}
+
+export function ConvexAuthProvider({ children }) {
+  return children;
+}
+
+export function isAuthenticated() {
+  return !!getCurrentUser();
+}
+
+export function store() {
+  return { getCurrentUser };
 }

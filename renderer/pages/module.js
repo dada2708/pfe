@@ -56,7 +56,7 @@ export default function Module() {
   const [newCourse, setNewCourse] = useState({ title: '', content: '' });
   const [hasAccess, setHasAccess] = useState(false);
 
-  const isOwner = user && mod && user.id === mod.ownerId;
+  const isOwner = user && mod && (user.id === mod.ownerId || (mod.professorIds || []).includes(user.id));
   const isAdmin = user?.role === 'admin';
   const canManage = !!user && (isAdmin || isOwner || hasAccess);
   const canStartLive = canManage;
@@ -129,6 +129,7 @@ export default function Module() {
         title: newCourse.title.trim(),
         content: newCourse.content.trim(),
         yt_url: firstYoutubeLink(newCourse.content),
+        type: 'normal',
       });
       if (error) throw error;
       setOpenCourse(data);
@@ -197,7 +198,8 @@ export default function Module() {
     setBusy(true);
     try {
       const fileName = f.name;
-      const fileType = fileName.endsWith('.pdf') ? 'pdf' : fileName.endsWith('.docx') ? 'docx' : fileName.endsWith('.pptx') ? 'pptx' : 'file';
+      const ext = fileName.split('.').pop()?.toLowerCase() || 'file';
+      const fileType = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) ? ext : 'file';
       const { error } = await createAttachment({ course_id: courseId, file: f, file_name: fileName, file_type: fileType });
       if (error) throw error;
       toast.success('File uploaded');
@@ -350,7 +352,7 @@ export default function Module() {
                       <div className="header">
                         <div className="title">{c.title}</div>
                         <span className={`type-badge ${c.yt_url ? 'gradient' : 'pill'}`} style={c.yt_url ? { background: 'var(--gradient-live)', color: 'white' } : {}}>
-                          {c.yt_url ? '▶ Video' : '📄 Course'}
+                          {c.type === 'live_recording' ? '🎥 Recording' : c.yt_url ? '▶ Video' : '📄 Course'}
                         </span>
                       </div>
                       {c.content && (
@@ -406,7 +408,13 @@ export default function Module() {
                 <div style={{ marginBottom: 16 }}>
                   <h2>{openCourse.title}</h2>
                 </div>
-                {embed ? (
+                {openCourse.type === 'live_recording' ? (
+                  <video
+                    controls
+                    style={{ width: '100%', aspectRatio: '16/9', border: 0, borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-lg)', background: '#0f1117' }}
+                    src={openCourse.recordingUrl}
+                  />
+                ) : embed ? (
                   <iframe
                     src={embed}
                     style={{ width: '100%', aspectRatio: '16/9', border: 0, borderRadius: 'var(--radius)', boxShadow: 'var(--shadow-lg)' }}
@@ -419,7 +427,7 @@ export default function Module() {
                     borderRadius: 'var(--radius)', display: 'grid', placeItems: 'center',
                     color: '#9ca3af', fontSize: 14, fontWeight: 500,
                   }}>
-                    No video — see attachments below
+                    No video - see attachments below
                   </div>
                 )}
                 {openCourse.content && (
@@ -477,7 +485,7 @@ export default function Module() {
                 <h3 style={{ marginBottom: 12 }}>Manage Files</h3>
                 <label className="btn" style={{ width: '100%', cursor: 'pointer' }}>
                   Add Attachment
-                  <input type="file" hidden onChange={e => onFileUpload(e, openCourse.id)} />
+                  <input type="file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*" onChange={e => onFileUpload(e, openCourse.id)} />
                 </label>
               </div>
             </FadeIn>

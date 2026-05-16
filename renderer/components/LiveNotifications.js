@@ -27,11 +27,13 @@ export default function LiveNotifications() {
     if (!user) return;
     const check = async () => {
       const { data } = await listActiveLivestreams();
-      const lives = (data || []).filter(l => l.status === 'live');
-      setItems(prev => {
-      const existing = new Set(prev.map(x => x._id));
-      const newItems = lives.filter(l => !existing.has(l._id));
-        return [...prev, ...newItems];
+      const lives = (data || []).filter(l => l.status === 'active');
+      const liveIds = new Set(lives.map(l => l.id));
+      setItems(lives);
+      setDismissed(prev => {
+        const next = new Set([...prev].filter(id => liveIds.has(id)));
+        writeDismissed(next);
+        return next;
       });
     };
     check();
@@ -49,28 +51,28 @@ export default function LiveNotifications() {
   };
 
   if (!user || onLivePage) return null;
-  const visible = items.filter(l => !dismissed.has(l._id));
+  const visible = items.filter(l => !dismissed.has(l.id));
   if (visible.length === 0) return null;
 
   return (
     <div className="live-notif-wrap">
       {visible.map(l => (
-        <div key={l._id} className="live-notif" role="status">
+        <div key={l.id} className="live-notif" role="status">
           <span className="pill live">Live now</span>
           <div className="live-notif-body">
-            <div className="live-notif-title">{l.module_name}</div>
+            <div className="live-notif-title">{l.moduleName}</div>
             <div className="live-notif-sub">{l.hostName || 'Professor'} is broadcasting</div>
           </div>
           <Link
             href={`/live?module=${l.moduleId}`}
             className="btn live sm"
-            onClick={() => dismiss(l._id)}
+            onClick={() => dismiss(l.id)}
           >
             Join
           </Link>
           <button
             className="live-notif-close"
-            onClick={() => dismiss(l._id)}
+            onClick={() => dismiss(l.id)}
             title="Dismiss"
             aria-label="Dismiss"
           >×</button>

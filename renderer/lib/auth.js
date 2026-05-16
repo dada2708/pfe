@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 
-const AuthCtx = createContext({ user: null, loading: true, login: async () => {}, register: async () => {}, signOut: async () => {} });
+const AuthCtx = createContext({ user: null, loading: true, login: async () => {}, register: async () => {}, signOut: async () => {}, updateUser: () => {} });
 const STORAGE_KEY = 'lumenUser';
 const LEGACY_STORAGE_KEY = 'mockUser';
 
@@ -55,8 +55,16 @@ export function AuthProvider({ children }) {
     router.push('/login');
   };
 
+  const updateUser = (updates) => {
+    setUser(prev => {
+      const next = { ...(prev || {}), ...(updates || {}) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
   return (
-    <AuthCtx.Provider value={{ user, loading, login, register, signOut }}>
+    <AuthCtx.Provider value={{ user, loading, login, register, signOut, updateUser }}>
       {children}
     </AuthCtx.Provider>
   );

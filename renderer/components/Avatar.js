@@ -16,8 +16,24 @@ export function initials(name) {
   return (name || 'U').trim().split(/\s+/).map(s => s[0]).slice(0, 2).join('').toUpperCase();
 }
 
-export default function Avatar({ name, id, size = 32, fontSize }) {
+export default function Avatar({ name, id, imageUrl, size = 32, fontSize }) {
   const [bg, fg] = PALETTES[hash(id || name) % PALETTES.length];
+  if (imageUrl) {
+    return (
+      <img
+        className="avatar"
+        src={imageUrl}
+        alt={name ? `${name} avatar` : 'User avatar'}
+        style={{
+          width: size,
+          height: size,
+          objectFit: 'cover',
+          background: bg,
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className="avatar"

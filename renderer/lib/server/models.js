@@ -25,6 +25,8 @@ export const User = model('User', new Schema({
   email: { type: String, unique: true, index: true },
   passwordHash: String,
   name: String,
+  bio: String,
+  avatarUrl: String,
   role: { type: String, enum: ['admin', 'professor', 'student'], default: 'student' },
   status: { type: String, enum: ['active', 'pending', 'rejected'], default: 'pending' },
   banned: { type: Boolean, default: false },

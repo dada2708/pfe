@@ -41,7 +41,7 @@ export default function Module() {
   const router = useRouter();
   const { user } = useAuth();
   const [moduleId, setModuleId] = useState(null);
-  const initialCourseRef = useRef(null);
+  const courseDetailRef = useRef(null);
   const [mod, setMod] = useState(null);
   const [loading, setLoading] = useState(true);
   const [courses, setCourses] = useState([]);
@@ -92,9 +92,11 @@ export default function Module() {
         if (ic) {
           const found = c.data.find(x => String(x.id) === String(ic));
           setOpenCourse(found || c.data[0]);
-        } else if (!openCourse) {
-          setOpenCourse(c.data[0]);
+        } else {
+          setOpenCourse(prev => c.data.find(x => String(x.id) === String(prev?.id)) || c.data[0]);
         }
+      } else {
+        setOpenCourse(null);
       }
     } catch (err) {
       console.error('Module refresh error:', err);
@@ -106,7 +108,24 @@ export default function Module() {
   useEffect(() => {
     if (!router.isReady) return;
     refresh();
-  }, [router.isReady, user?.id]);
+  }, [router.isReady, router.query.id, router.query.course, user?.id]);
+
+  useEffect(() => {
+    if (!router.isReady || !router.query.course || !openCourse) return;
+    courseDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [router.isReady, router.query.course, openCourse?.id]);
+
+  const openCourseDetail = (course) => {
+    setOpenCourse(course);
+    router.replace(
+      { pathname: '/module', query: { id: moduleId, course: course.id } },
+      undefined,
+      { shallow: true },
+    );
+    requestAnimationFrame(() => {
+      courseDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const star = async (cid) => {
     if (!user) return;
@@ -389,7 +408,7 @@ export default function Module() {
                           <Link href={`/chat?courseId=${c.id}&courseTitle=${encodeURIComponent(c.title)}&mode=summarize`} className="btn sm">
                             🤖 Summarize
                           </Link>
-                          <button className="btn sm" onClick={() => setOpenCourse(c)}>
+                          <button className="btn sm" onClick={() => openCourseDetail(c)}>
                             {openCourse?.id === c.id ? 'Opened' : 'Open'}
                           </button>
                         </div>
@@ -403,7 +422,7 @@ export default function Module() {
 
           {openCourse && (
             <>
-              <div className="divider" />
+              <div className="divider" ref={courseDetailRef} />
               <FadeIn>
                 <div style={{ marginBottom: 16 }}>
                   <h2>{openCourse.title}</h2>

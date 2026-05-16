@@ -11,6 +11,10 @@ import {
 
 const ok = (res, data) => res.status(200).json({ data, error: null });
 const fail = (res, message, code = 400) => res.status(code).json({ data: null, error: { message } });
+const MISTRAL_API_KEY = 'PJ4h8EJ8M4G51WS2WSylWYHij5E117E4';
+const MISTRAL_MODELS = ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest'];
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function boot() {
   await connectMongo();
@@ -29,6 +33,22 @@ async function saveAttachment(file, prefix = 'file') {
   const filename = `${Date.now()}-${safe}`;
   await fs.writeFile(path.join(dir, filename), Buffer.from(match[2], 'base64'));
   return { file_name: name, file_type: type, file_path: `/uploads/${prefix}/${filename}`, size: file?.size || 0 };
+}
+
+function publicUser(user) {
+  const plain = toPlain(user);
+  if (!plain) return null;
+  return {
+    id: plain.id,
+    _id: plain._id,
+    name: plain.name,
+    email: plain.email,
+    role: plain.role,
+    bio: plain.bio,
+    avatarUrl: plain.avatarUrl,
+    communityModerator: plain.communityModerator,
+    createdAt: plain.createdAt,
+  };
 }
 
 async function startLivekitEgress(roomName, moduleName) {
@@ -89,6 +109,40 @@ async function notifyReportReviewers(post, payload) {
     ],
   });
   await createNotificationsForUsers(reviewers, payload);
+}
+
+async function runMistralChat({ messages, temperature = 0.35, maxTokens = 1400 }) {
+  let lastError = 'Mistral request failed';
+
+  for (let i = 0; i < MISTRAL_MODELS.length; i += 1) {
+    const model = MISTRAL_MODELS[i];
+    try {
+      const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${MISTRAL_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          max_tokens: maxTokens,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      const content = body?.choices?.[0]?.message?.content;
+      if (response.ok && content) return { result: content.trim(), model };
+
+      lastError = body?.error?.message || body?.message || `${model} returned HTTP ${response.status}`;
+    } catch (error) {
+      lastError = error.message || `${model} request failed`;
+    }
+
+    if (i < MISTRAL_MODELS.length - 1) await sleep(350 * (i + 1));
+  }
+
+  throw new Error(lastError);
 }
 
 async function hydrateModule(m) {
@@ -172,7 +226,18 @@ export default async function handler(req, res) {
         const q = {};
         if (args.departmentId) q.departmentId = args.departmentId;
         if (args.yearId) q.yearId = args.yearId;
-        return ok(res, toPlain(await Post.find(q).sort({ createdAt: -1 })));
+        const posts = toPlain(await Post.find(q).sort({ createdAt: -1 }));
+        const ids = [...new Set(posts.flatMap(p => [
+          p.authorId,
+          ...(p.comments || []).map(c => c.author_id),
+        ]).filter(Boolean))];
+        const users = await User.find({ _id: { $in: ids } }).catch(() => []);
+        const byId = new Map(toPlain(users).map(u => [u.id, u]));
+        return ok(res, posts.map(p => ({
+          ...p,
+          authorAvatarUrl: byId.get(p.authorId)?.avatarUrl,
+          comments: (p.comments || []).map(c => ({ ...c, author_avatar_url: byId.get(c.author_id)?.avatarUrl })),
+        })));
       }
       case 'createPost': {
         const attachments = await Promise.all((args.attachments || []).map(f => saveAttachment(f, 'posts')));
@@ -226,6 +291,26 @@ export default async function handler(req, res) {
       case 'deletePost': await Post.findByIdAndDelete(args.id); return ok(res, true);
       case 'dismissReports': await Post.findByIdAndUpdate(args.postId, { reports: [] }); return ok(res, true);
       case 'listUsers': return ok(res, toPlain(await User.find().sort({ createdAt: 1 })));
+      case 'getUserProfile': {
+        const user = await User.findById(args.userId).catch(() => null);
+        if (!user || user.banned || user.status !== 'active') return fail(res, 'User not found', 404);
+        return ok(res, publicUser(user));
+      }
+      case 'updateUserProfile': {
+        const user = await User.findById(args.userId).catch(() => null);
+        if (!user) return fail(res, 'User not found', 404);
+        const updates = {};
+        if (typeof args.name === 'string') updates.name = args.name.trim() || user.name;
+        if (typeof args.email === 'string') updates.email = args.email.trim() || user.email;
+        if (typeof args.bio === 'string') updates.bio = args.bio.trim();
+        if (args.avatar) {
+          if (!String(args.avatar.type || '').startsWith('image/')) return fail(res, 'Profile photo must be an image');
+          const avatar = await saveAttachment(args.avatar, 'avatars');
+          updates.avatarUrl = avatar.file_path;
+        }
+        const updated = await User.findByIdAndUpdate(args.userId, updates, { new: true });
+        return ok(res, publicUser(updated));
+      }
       case 'setBanned': await User.findByIdAndUpdate(args.userId, { banned: args.banned }); return ok(res, true);
       case 'approveUser': await User.findByIdAndUpdate(args.userId, { status: 'active' }); return ok(res, true);
       case 'assignStudentModerator': await User.findByIdAndUpdate(args.userId, { communityModerator: true, moderatorYearId: args.yearId }); return ok(res, true);
@@ -244,13 +329,22 @@ export default async function handler(req, res) {
       }
       case 'updateModule': await Module.findByIdAndUpdate(args.id, { name: args.name }); return ok(res, true);
       case 'createCourse': {
+        const moduleId = args.module_id || args.moduleId;
+        if (!moduleId) return fail(res, 'Module is required');
         const attachments = await Promise.all((args.attachments || []).map(f => saveAttachment(f, 'courses')));
-        const course = await Course.create({ moduleId: args.module_id || args.moduleId, title: args.title, content: args.content, yt_url: args.yt_url, type: args.type || 'normal', attachments, attachment_count: attachments.length });
+        const course = await Course.create({ moduleId, title: args.title, content: args.content, yt_url: args.yt_url, type: args.type || 'normal', attachments, attachment_count: attachments.length });
         await Module.findByIdAndUpdate(course.moduleId, { $inc: { course_count: 1 } });
         return ok(res, toPlain(course));
       }
       case 'updateCourse': await Course.findByIdAndUpdate(args.id, { title: args.title, content: args.content, yt_url: args.yt_url }); return ok(res, true);
-      case 'deleteCourse': await Course.findByIdAndDelete(args.id); return ok(res, true);
+      case 'deleteCourse': {
+        const course = await Course.findByIdAndDelete(args.id);
+        if (course?.moduleId) {
+          const remaining = await Course.countDocuments({ moduleId: course.moduleId });
+          await Module.findByIdAndUpdate(course.moduleId, { course_count: remaining });
+        }
+        return ok(res, true);
+      }
       case 'createAttachment': {
         const att = await saveAttachment(args.file || { name: args.file_name }, 'courses');
         att.file_name = args.file_name || att.file_name;
@@ -345,9 +439,135 @@ export default async function handler(req, res) {
       case 'createSemester': return ok(res, toPlain(await Semester.create(args)));
       case 'updateSemester': await Semester.findByIdAndUpdate(args.id, args); return ok(res, true);
       case 'deleteSemester': await Semester.findByIdAndDelete(args.id); return ok(res, true);
-      case 'getRecentActivity': return ok(res, []);
+      case 'getRecentActivity': {
+        const userId = args.userId;
+        const user = userId ? await User.findById(userId).catch(() => null) : null;
+        const activity = [];
+
+        const favDocs = await Favorite.find({ userId }).sort({ createdAt: -1 }).limit(5);
+        const favCourses = await Course.find({ _id: { $in: favDocs.map(f => f.courseId) } });
+        const courseById = new Map(toPlain(favCourses).map(c => [c.id, c]));
+        favDocs.forEach(fav => {
+          const course = courseById.get(String(fav.courseId));
+          activity.push({
+            id: `favorite-${fav._id}`,
+            icon: '★',
+            color: '#f59e0b',
+            title: 'Added a favorite',
+            detail: course?.title || 'Course saved to favorites',
+            time: fav.createdAt,
+            href: course?.moduleId ? `/module?id=${course.moduleId}` : '/browse',
+          });
+        });
+
+        const posts = await Post.find({ authorId: userId }).sort({ createdAt: -1 }).limit(5);
+        posts.forEach(post => {
+          activity.push({
+            id: `post-${post._id}`,
+            icon: '💬',
+            color: '#8b5cf6',
+            title: 'Shared a community post',
+            detail: String(post.content || 'Community post').slice(0, 80),
+            time: post.createdAt,
+            href: '/community',
+          });
+        });
+
+        const commentedPosts = await Post.find({ 'comments.author_id': userId }).sort({ updatedAt: -1 }).limit(5);
+        commentedPosts.forEach(post => {
+          (post.comments || [])
+            .filter(comment => comment.author_id === userId)
+            .slice(-2)
+            .forEach(comment => {
+              activity.push({
+                id: `comment-${comment._id}`,
+                icon: '↩',
+                color: '#06b6d4',
+                title: 'Commented in community',
+                detail: String(comment.content || 'Comment').slice(0, 80),
+                time: comment.createdAt,
+                href: '/community',
+              });
+            });
+        });
+
+        const notificationQuery = user?.role === 'admin'
+          ? { $or: [{ userId: String(user._id) }, { userId: { $exists: false } }, { userId: null }] }
+          : { userId };
+        const notifications = await Notification.find(notificationQuery).sort({ createdAt: -1 }).limit(5);
+        notifications.forEach(note => {
+          activity.push({
+            id: `notification-${note._id}`,
+            icon: note.read ? '✓' : '!',
+            color: note.read ? '#64748b' : '#ef4444',
+            title: note.title || 'Notification',
+            detail: note.message || 'New notification',
+            time: note.createdAt,
+            href: '/notifications',
+          });
+        });
+
+        const liveQuery = user?.role === 'professor'
+          ? { hostId: userId }
+          : {};
+        const streams = await Livestream.find(liveQuery).sort({ createdAt: -1 }).limit(5);
+        streams.forEach(stream => {
+          activity.push({
+            id: `live-${stream._id}`,
+            icon: stream.status === 'active' ? '●' : '▶',
+            color: stream.status === 'active' ? '#ef4444' : '#10b981',
+            title: stream.status === 'active' ? 'Live session is active' : 'Live session ended',
+            detail: stream.moduleName || 'Live session',
+            time: stream.endedAt || stream.createdAt,
+            href: stream.status === 'active' ? `/live?module=${stream.moduleId}` : `/module?id=${stream.moduleId}`,
+          });
+        });
+
+        return ok(res, activity
+          .filter(item => item.time)
+          .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
+          .slice(0, 10));
+      }
       case 'getContinueLearning': return ok(res, []);
       case 'getUpcomingEvents': return ok(res, []);
+      case 'generateCourse': {
+        const title = args.title || 'Course';
+        const topics = args.topics || '';
+        const ai = await runMistralChat({
+          messages: [
+            {
+              role: 'system',
+              content: 'You create clear e-learning course drafts. Return exactly two sections: TITLE: one concise title, then CONTENT: the full lesson content.',
+            },
+            {
+              role: 'user',
+              content: `Module: ${title}\nTeacher request: ${topics || 'Create a useful introductory course.'}`,
+            },
+          ],
+          temperature: 0.45,
+          maxTokens: 2200,
+        });
+        return ok(res, { result: ai.result, model: ai.model });
+      }
+      case 'chatCourse': {
+        const courseContent = String(args.courseContent || '').slice(0, 14000);
+        const question = args.question || 'Summarize this course';
+        const ai = await runMistralChat({
+          messages: [
+            {
+              role: 'system',
+              content: 'You are Lumen AI, a helpful course tutor. Answer in the same language as the student when possible. Use the course content as the main source, and say when the course does not contain enough information.',
+            },
+            {
+              role: 'user',
+              content: `Course content:\n${courseContent || 'No course content was provided.'}\n\nStudent request:\n${question}`,
+            },
+          ],
+          temperature: 0.25,
+          maxTokens: 1600,
+        });
+        return ok(res, { result: ai.result, model: ai.model });
+      }
       case 'seedAll': await seedIfEmpty(); return ok(res, { message: 'Seeded' });
       default: return fail(res, `Unknown action: ${action}`, 404);
     }

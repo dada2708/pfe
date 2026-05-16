@@ -51,10 +51,10 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="titlebar-pad" />
-      <div className="brand">
+      <Link href="/home" className="brand" aria-label="Go to home">
         <div className="dot" />
         <span>Lumen</span>
-      </div>
+      </Link>
 
       <div className="nav-section">Learn</div>
       <Link href="/home" className={`nav-item ${is('/home') ? 'active' : ''}`}><Icon name="home" /><span>Home</span></Link>
@@ -115,10 +115,8 @@ export default function Sidebar() {
         <span style={{ fontSize: 13 }}>{dark ? 'Light Mode' : 'Dark Mode'}</span>
       </button>
 
-      
-
       <div className="user-card">
-        <Avatar name={user?.name || 'You'} id={user?.id} size={40} />
+        <Avatar name={user?.name || 'You'} id={user?.id} imageUrl={user?.avatarUrl} size={40} />
         <div className="user-meta" style={{ flex: 1, minWidth: 0 }}>
           <div className="name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {user?.name || 'Guest'}

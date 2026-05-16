@@ -2,7 +2,7 @@ import Layout from '../components/Layout';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../lib/auth';
-import { listFavorites, listActiveLivestreams, getRecentActivity, getContinueLearning, listPosts } from '../lib/db';
+import { listFavorites, listActiveLivestreams, getRecentActivity, listPosts, toggleFavorite } from '../lib/db';
 import FadeIn from '../components/FadeIn';
 import GradientCard from '../components/GradientCard';
 
@@ -32,27 +32,38 @@ export default function Home() {
   const [recentPosts, setRecentPosts] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const loadHome = async () => {
     if (!user) return;
-    (async () => {
-      const [
-        { data: f },
-        { data: l },
-        { data: a },
-        { data: p },
-      ] = await Promise.all([
-        listFavorites(user.id),
-        listActiveLivestreams(),
-        getRecentActivity(user.id),
-        listPosts({}),
-      ]);
-      setFavs(f || []);
-      setLives(l || []);
-      setActivity(a || []);
-      setRecentPosts((p || []).slice(0, 3));
-      setLoading(false);
-    })();
+    setLoading(true);
+    const [
+      { data: f },
+      { data: l },
+      { data: a },
+      { data: p },
+    ] = await Promise.all([
+      listFavorites(user.id),
+      listActiveLivestreams(),
+      getRecentActivity(user.id),
+      listPosts({}),
+    ]);
+    setFavs(f || []);
+    setLives(l || []);
+    setActivity(a || []);
+    setRecentPosts((p || []).slice(0, 3));
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadHome();
   }, [user]);
+
+  const removeFavorite = async (courseId) => {
+    if (!user) return;
+    await toggleFavorite(user.id, courseId);
+    setFavs(items => items.filter(item => item.id !== courseId));
+    const { data: a } = await getRecentActivity(user.id);
+    setActivity(a || []);
+  };
 
   return (
     <Layout>
@@ -163,14 +174,28 @@ export default function Home() {
           ) : (
             <div className="grid auto" style={{ marginBottom: 32 }}>
               {favs.map((c) => (
-                <Link key={c.id} href={`/module?id=${c.moduleId}`} className="card hover click module-card">
+                <div key={c.id} className="card hover module-card">
                   <div className="row between">
                     <div className="pill gradient">{c.module?.name || 'Module'}</div>
-                    <span className="fav on">★</span>
+                    <button
+                      type="button"
+                      className="fav on"
+                      aria-label="Remove from favorites"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        removeFavorite(c.id);
+                      }}
+                      style={{ border: 0, cursor: 'pointer' }}
+                    >
+                      ★
+                    </button>
                   </div>
-                  <div className="title" style={{ marginTop: 14 }}>{c.title}</div>
+                  <Link href={`/module?id=${c.moduleId}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                    <div className="title" style={{ marginTop: 14 }}>{c.title}</div>
+                  </Link>
                   <div className="meta">Added to favorites</div>
-                </Link>
+                </div>
               ))}
             </div>
           )}
@@ -232,14 +257,14 @@ export default function Home() {
               ) : (
                 <div className="activity-feed">
                   {activity.slice(0, 5).map(a => (
-                    <div key={a.id} className="activity-item">
+                    <Link key={a.id} href={a.href || '/home'} className="activity-item">
                       <div className="act-icon" style={{ background: a.color || 'var(--accent-soft)', color: 'white' }}>{a.icon}</div>
                       <div className="act-body">
                         <div className="act-title">{a.title}</div>
                         <div className="act-desc">{a.detail}</div>
                         <div className="act-time">{timeAgo(a.time)} ago</div>
                       </div>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               )}
@@ -253,14 +278,14 @@ export default function Home() {
                 <span>🏆</span> Quick Stats
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="big-stat">
+                <Link href="/browse" className="big-stat">
                   <div className="big-num gradient-text-2">{favs.length}</div>
                   <div className="big-lbl">Favorites</div>
-                </div>
-                <div className="big-stat">
+                </Link>
+                <Link href="/notifications" className="big-stat">
                   <div className="big-num gradient-text-3">{activity.length}</div>
                   <div className="big-lbl">Activities</div>
-                </div>
+                </Link>
               </div>
             </div>
           </FadeIn>

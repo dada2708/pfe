@@ -56,6 +56,7 @@ export const togglePostFavorite = (userId, postId) => call('togglePostFavorite',
 export const reportPost = (postId, userId) => call('reportPost', { postId, userId });
 export const listReports = (userId) => call('listReports', { userId });
 export const listUsers = () => call('listUsers');
+export const getUserProfile = (userId) => call('getUserProfile', { userId });
 export const setBanned = (userId, banned) => call('setBanned', { userId, banned });
 export const approveUser = (userId) => call('approveUser', { userId });
 export const assignStudentModerator = (userId, yearId) => call('assignStudentModerator', { userId, yearId });
@@ -96,6 +97,10 @@ export async function createPost({ author_id, author_name, content, link = null,
 
 export async function addComment({ post_id, author_id, author_name, content, attachments = [] }) {
   return call('addComment', { post_id, author_id, author_name, content, attachments: await filesPayload(attachments) });
+}
+
+export async function updateUserProfile(userId, { name, email, bio, avatar }) {
+  return call('updateUserProfile', { userId, name, email, bio, avatar: avatar ? await filePayload(avatar) : undefined });
 }
 
 export function createUser({ email, password, fullName, name, role }) {

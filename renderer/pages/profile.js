@@ -1,33 +1,81 @@
 import Layout from '../components/Layout';
 import { useAuth } from '../lib/auth';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/router';
+import { getUserProfile, updateUserProfile } from '../lib/db';
 import { toast } from '../lib/toast';
 import FadeIn from '../components/FadeIn';
+import Avatar from '../components/Avatar';
 
 export default function Profile() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
+  const router = useRouter();
+  const profileId = router.query.id || user?.id;
+  const isOwnProfile = !router.query.id || router.query.id === user?.id;
+  const [profile, setProfile] = useState(user);
+  const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [avatar, setAvatar] = useState(null);
   const [form, setForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
-    bio: 'Étudiant passionné par les sciences et la technologie.',
+    bio: user?.bio || 'Étudiant passionné par les sciences et la technologie.',
   });
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (!router.isReady || !profileId) return;
+    let cancelled = false;
+    setLoading(true);
+    getUserProfile(profileId).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        toast.error(error.message);
+        setProfile(null);
+      } else {
+        setProfile(data);
+        setForm({
+          name: data?.name || '',
+          email: data?.email || '',
+          bio: data?.bio || 'Étudiant passionné par les sciences et la technologie.',
+        });
+      }
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [router.isReady, profileId]);
+
+  const handleSave = async () => {
+    if (!user?.id || !isOwnProfile) return;
+    const { data, error } = await updateUserProfile(user.id, { ...form, avatar });
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    setProfile(data);
+    updateUser(data);
+    setAvatar(null);
     setEditing(false);
     toast.success('✨ Profil mis à jour');
   };
 
-  const initials = user?.name?.split(' ').map(n => n[0]).join('') || 'U';
-  const roleLabel = user?.role === 'student' ? 'Étudiant' : user?.role === 'professor' ? 'Professeur' : 'Administrateur';
+  const roleLabel = profile?.role === 'student' ? 'Étudiant' : profile?.role === 'professor' ? 'Professeur' : 'Administrateur';
+  const avatarPreview = avatar ? URL.createObjectURL(avatar) : profile?.avatarUrl;
+
+  if (loading) {
+    return <Layout><div className="empty">Chargement du profil…</div></Layout>;
+  }
+
+  if (!profile) {
+    return <Layout><div className="empty">Profil introuvable</div></Layout>;
+  }
 
   return (
     <Layout>
       <FadeIn>
-        <div className="page-header">
-          <div className="crumb">Mon compte</div>
-          <h1>👤 Profil</h1>
-          <p className="sub">Gérez vos informations personnelles et préférences.</p>
+          <div className="page-header">
+          <div className="crumb">{isOwnProfile ? 'Mon compte' : 'Profil public'}</div>
+          <h1>👤 {isOwnProfile ? 'Profil' : profile.name}</h1>
+          <p className="sub">{isOwnProfile ? 'Gérez vos informations personnelles et préférences.' : 'Consultez les informations publiques de cet utilisateur.'}</p>
         </div>
       </FadeIn>
 
@@ -43,24 +91,14 @@ export default function Profile() {
             <div style={{ position: 'absolute', bottom: -40, left: 50, fontSize: 180, opacity: 0.06 }}>📚</div>
           </div>
           <div style={{ padding: '0 36px 36px', position: 'relative' }}>
-            <div style={{
-              width: 110, height: 110, borderRadius: '50%',
-              background: 'var(--gradient-2)',
-              display: 'grid', placeItems: 'center',
-              marginTop: -55,
-              fontSize: 44, color: 'white', fontWeight: 800,
-              boxShadow: '0 8px 40px rgba(245, 87, 108, 0.35)',
-              border: '4px solid var(--surface)',
-              position: 'relative',
-              zIndex: 2
-            }}>
-              {initials}
+            <div style={{ marginTop: -55, position: 'relative', zIndex: 2, width: 118 }}>
+              <Avatar name={profile?.name} id={profile?.id} imageUrl={avatarPreview} size={110} fontSize={44} />
             </div>
             <div style={{ marginTop: 18 }}>
-              <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>{user?.name || 'Utilisateur'}</div>
+              <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>{profile?.name || 'Utilisateur'}</div>
               <div className="pill gradient-2" style={{ marginBottom: 10 }}>{roleLabel}</div>
               <div style={{ fontSize: 15, color: 'var(--ink-3)', fontWeight: 600 }}>
-                {user?.email || 'email@school.edu'}
+                {profile?.email || 'email@school.edu'}
               </div>
             </div>
           </div>
@@ -75,13 +113,19 @@ export default function Profile() {
                 <h3 style={{ fontSize: 18, display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span>📝</span> Informations personnelles
                 </h3>
-                <button className="btn ghost sm" onClick={() => setEditing(!editing)}>
-                  {editing ? '✕ Annuler' : '✏️ Modifier'}
-                </button>
+                {isOwnProfile && (
+                  <button className="btn ghost sm" onClick={() => setEditing(!editing)}>
+                    {editing ? '✕ Annuler' : '✏️ Modifier'}
+                  </button>
+                )}
               </div>
 
-              {editing ? (
+              {editing && isOwnProfile ? (
                 <div>
+                  <div className="field">
+                    <label>Photo de profil</label>
+                    <input className="input" type="file" accept="image/*" onChange={e => setAvatar(e.target.files?.[0] || null)} />
+                  </div>
                   <div className="field">
                     <label>Nom complet</label>
                     <input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
@@ -103,11 +147,11 @@ export default function Profile() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800, marginBottom: 8 }}>Nom complet</div>
-                    <div style={{ fontSize: 17, fontWeight: 700 }}>{user?.name || 'Non renseigné'}</div>
+                    <div style={{ fontSize: 17, fontWeight: 700 }}>{profile?.name || 'Non renseigné'}</div>
                   </div>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800, marginBottom: 8 }}>Email</div>
-                    <div style={{ fontSize: 17, fontWeight: 700 }}>{user?.email || 'Non renseigné'}</div>
+                    <div style={{ fontSize: 17, fontWeight: 700 }}>{profile?.email || 'Non renseigné'}</div>
                   </div>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800, marginBottom: 8 }}>Rôle</div>

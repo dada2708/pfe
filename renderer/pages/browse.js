@@ -20,6 +20,7 @@ export default function Browse() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({});
+  const selectedModule = selections.subject;
 
   const GRADIENTS = [
     'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
@@ -366,7 +367,7 @@ export default function Browse() {
           {step === 'course' && (
             <FadeIn delay={120}>
               <div className="row between" style={{ marginBottom: 18 }}>
-                <h2 style={{ marginBottom: 0 }}>Courses in {selections.module?.name}</h2>
+                <h2 style={{ marginBottom: 0 }}>Courses in {selectedModule?.name}</h2>
                 {isAdmin && <button className="btn" onClick={() => setShowForm(s => !s)}>+ Add Course</button>}
               </div>
               {showForm && renderForm()}
@@ -377,7 +378,7 @@ export default function Browse() {
                     <div style={{ fontSize: 18, fontWeight: 700 }}>No courses yet</div>
                   </div>
                 ) : items.map(c => (
-                  <Link key={c.id} href={`/module?id=${selections.module?.id}&course=${c.id}`} className="course-box" style={{ textDecoration: 'none', color: 'inherit' }}>
+                  <div key={c.id} className="course-box">
                     <div className="header">
                       <div className="title">{c.title}</div>
                       <span className={`type-badge ${c.yt_url ? 'gradient' : 'pill'}`} style={c.yt_url ? { background: 'var(--gradient-live)', color: 'white' } : {}}>
@@ -398,11 +399,14 @@ export default function Browse() {
                     )}
                     <div className="row" style={{ marginTop: 4 }}>
                       <span className="pill">{c.attachment_count || 0} files</span>
-                      <Link href={`/chat?courseId=${c.id}&courseTitle=${encodeURIComponent(c.title)}&mode=summarize`} className="btn sm" onClick={e => e.stopPropagation()}>
+                      <Link href={`/chat?courseId=${c.id}&courseTitle=${encodeURIComponent(c.title)}&mode=summarize`} className="btn sm">
                         🤖 Summarize
                       </Link>
+                      <Link href={`/module?id=${selectedModule?.id}&course=${c.id}`} className="btn sm">
+                        Open course
+                      </Link>
                     </div>
-                  </Link>
+                  </div>
                 ))}
               </div>
             </FadeIn>
